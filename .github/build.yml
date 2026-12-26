@@ -1,0 +1,21 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable && rustup default stable
+      - run: rustup target add aarch64-linux-android
+      - run: cargo test
+      - run: cargo install cargo-apk2 --locked
+      - run: cargo apk2 build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-game-monitor-apk
+          path: target/**/*.apk
+          if-no-files-found: error

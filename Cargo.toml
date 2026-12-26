@@ -1,0 +1,39 @@
+[package]
+name = "rust-game-monitor"
+version = "1.0.0"
+edition = "2021"
+
+[lib]
+# cdylib: thư viện .so mà Android nạp; rlib: để chạy `cargo test` trên máy tính.
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "android-native-activity"] }
+android-activity = { version = "0.6", features = ["native-activity"] }
+jni = "0.21"
+ndk-sys = "0.6"
+log = "0.4"
+android_logger = "0.15"
+
+[package.metadata.android]
+package = "com.example.rustgamemonitor"
+build_targets = ["aarch64-linux-android"]
+
+[package.metadata.android.sdk]
+min_sdk_version = 26
+target_sdk_version = 34
+
+[package.metadata.android.application]
+label = "Rust Game Monitor"
+
+[[package.metadata.android.application.activity]]
+orientation = "unspecified"
+
+[profile.release]
+lto = true
+strip = true
+opt-level = "s"
+
+[permissions]
+SYSTEM_ALERT_WINDOW = ["android.permission.SYSTEM_ALERT_WINDOW"]
+FOREGROUND_SERVICE_MEDIA_PROJECTION = ["android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"]
