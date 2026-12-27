@@ -16,6 +16,9 @@ jobs:
       - run: cargo install cargo-apk2 --locked
       - run: keytool -genkeypair -v -keystore release.keystore -alias androidrelease -keyalg RSA -keysize 2048 -validity 10000 -storepass android123 -keypass android123 -dname "CN=RustGameMonitor,OU=Dev,O=Plus,L=Hanoi,S=Hanoi,C=VN"
       - run: cargo apk2 build --release
+        env:
+          CARGO_APK_RELEASE_KEYSTORE: release.keystore
+          CARGO_APK_RELEASE_KEYSTORE_PASSWORD: android123
       - uses: actions/upload-artifact@v4
         with:
           name: rust-game-monitor-apk
