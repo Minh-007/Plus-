@@ -34,11 +34,13 @@ orientation = "unspecified"
 [[package.metadata.android.application.activity.meta_data]]
 name = "android.app.lib_name"
 
-[profile.release]
-lto = true
-strip = true
-opt-level = "s"
-
 [permissions]
 SYSTEM_ALERT_WINDOW = ["android.permission.SYSTEM_ALERT_WINDOW"]
 FOREGROUND_SERVICE_MEDIA_PROJECTION = ["android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
