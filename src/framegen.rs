@@ -5,7 +5,7 @@ use std::ptr;
 use std::time::Instant;
 
 use android_activity::AndroidApp;
-use jni::errors::{Error, Result};
+use jni::errors::Result;
 use jni::objects::{GlobalRef, JObject, JString, JValue};
 use jni::{JNIEnv, JavaVM};
 
@@ -375,7 +375,7 @@ impl FrameGen {
         }
 
         self.release_capture(app);
-        let objects = with_env(app, |env, activity| {
+        let objects = with_env_string(app, |env, activity| {
             create_capture_objects(env, activity, intent)
         });
         match objects {
@@ -407,8 +407,9 @@ impl FrameGen {
 
         // -1 = RESULT_OK: người dùng cho phép ghi màn hình.
         if result_code == -1 {
-            let intent = intent.unwrap_or_else(|| JObject::null());
-            self.on_capture_result(app, result_code, &intent);
+            let null_intent = JObject::null();
+            let intent = intent.unwrap_or(&null_intent);
+            self.on_capture_result(app, result_code, intent);
             return;
         }
 
@@ -431,15 +432,17 @@ impl FrameGen {
             return;
         };
 
-        let frame = with_env(app, |env, _activity| {
+        let frame = with_env_string(app, |env, _activity| {
             let image = env
                 .call_method(
                     reader.as_obj(),
                     "acquireLatestImage",
                     "()Landroid/media/Image;",
                     &[],
-                )?
-                .l()?;
+                )
+                .map_err(|e| e.to_string())?
+                .l()
+                .map_err(|e| e.to_string())?;
             if image.is_null() {
                 return Ok(None);
             }
@@ -450,16 +453,21 @@ impl FrameGen {
                     "getHardwareBuffer",
                     "()Landroid/hardware/HardwareBuffer;",
                     &[],
-                )?
-                .l()?;
+                )
+                .map_err(|e| e.to_string())?
+                .l()
+                .map_err(|e| e.to_string())?;
             if hardware.is_null() {
-                env.call_method(&image, "close", "()V", &[])?;
+                env.call_method(&image, "close", "()V", &[])
+                    .map_err(|e| e.to_string())?;
                 return Ok(None);
             }
 
             let frame = read_hardware_buffer(env, &hardware);
-            env.call_method(&hardware, "close", "()V", &[])?;
-            env.call_method(&image, "close", "()V", &[])?;
+            env.call_method(&hardware, "close", "()V", &[])
+                .map_err(|e| e.to_string())?;
+            env.call_method(&image, "close", "()V", &[])
+                .map_err(|e| e.to_string())?;
             frame.map(Some)
         });
 
@@ -638,6 +646,23 @@ fn with_env<T>(
     result
 }
 
+fn with_env_string<T>(
+    app: &AndroidApp,
+    f: impl FnOnce(&mut JNIEnv, &JObject) -> Result<T, String>,
+) -> Result<T, String> {
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) }
+        .map_err(|e| e.to_string())?;
+    let activity = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
+    let mut env = vm
+        .attach_current_thread_permanently()
+        .map_err(|e| e.to_string())?;
+    let result = f(&mut env, &activity);
+    if env.exception_check().map_err(|e| e.to_string())? {
+        env.exception_clear().map_err(|e| e.to_string())?;
+    }
+    result
+}
+
 fn system_service<'a>(env: &mut JNIEnv<'a>, activity: &JObject, name: &str) -> Result<JObject<'a>> {
     let name = env.new_string(name)?;
     env.call_method(
@@ -668,7 +693,10 @@ fn request_overlay_permission(env: &mut JNIEnv, activity: &JObject) -> Result<()
             &[],
         )?
         .l()?;
-    let package = env.get_string(&JString::from(package))?.to_string();
+    let package = env
+        .get_string(&JString::from(package))?
+        .to_string_lossy()
+        .into_owned();
     let uri_text = env.new_string(format!("package:{package}"))?;
     let uri = env.call_static_method(
         "android/net/Uri",
@@ -710,17 +738,20 @@ fn create_capture_objects(
     env: &mut JNIEnv,
     activity: &JObject,
     intent: &JObject,
-) -> Result<CaptureObjects> {
-    let manager = system_service(env, activity, "media_projection")?;
+) -> Result<CaptureObjects, String> {
+    let manager = system_service(env, activity, "media_projection")
+        .map_err(|e| e.to_string())?;
     let projection = env.call_method(
         &manager,
         "getMediaProjection",
         "(ILandroid/content/Intent;)Landroid/media/projection/MediaProjection;",
         &[JValue::Int(-1), JValue::Object(intent)],
-    )?
-    .l()?;
+    )
+    .map_err(|e| e.to_string())?
+    .l()
+    .map_err(|e| e.to_string())?;
     if projection.is_null() {
-        return Err(Error::Msg("MediaProjection không được tạo".into()));
+        return Err("MediaProjection không được tạo".into());
     }
 
     let resources = env
@@ -729,19 +760,35 @@ fn create_capture_objects(
             "getResources",
             "()Landroid/content/res/Resources;",
             &[],
-        )?
-        .l()?;
+        )
+        .map_err(|e| e.to_string())?
+        .l()
+        .map_err(|e| e.to_string())?;
     let metrics = env
         .call_method(
             &resources,
             "getDisplayMetrics",
             "()Landroid/util/DisplayMetrics;",
             &[],
-        )?
-        .l()?;
-    let width = env.get_field(&metrics, "widthPixels", "I")?.i()?;
-    let height = env.get_field(&metrics, "heightPixels", "I")?.i()?;
-    let density = env.get_field(&metrics, "densityDpi", "I")?.i()?;
+        )
+        .map_err(|e| e.to_string())?
+        .l()
+        .map_err(|e| e.to_string())?;
+    let width = env
+        .get_field(&metrics, "widthPixels", "I")
+        .map_err(|e| e.to_string())?
+        .i()
+        .map_err(|e| e.to_string())?;
+    let height = env
+        .get_field(&metrics, "heightPixels", "I")
+        .map_err(|e| e.to_string())?
+        .i()
+        .map_err(|e| e.to_string())?;
+    let density = env
+        .get_field(&metrics, "densityDpi", "I")
+        .map_err(|e| e.to_string())?
+        .i()
+        .map_err(|e| e.to_string())?;
 
     let reader = env.call_static_method(
         "android/media/ImageReader",
@@ -753,17 +800,21 @@ fn create_capture_objects(
             JValue::Int(AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM as i32),
             JValue::Int(2),
         ],
-    )?
-    .l()?;
+    )
+    .map_err(|e| e.to_string())?
+    .l()
+    .map_err(|e| e.to_string())?;
     let surface = env
         .call_method(
             &reader,
             "getSurface",
             "()Landroid/view/Surface;",
             &[],
-        )?
-        .l()?;
-    let name = env.new_string("FrameGen")?;
+        )
+        .map_err(|e| e.to_string())?
+        .l()
+        .map_err(|e| e.to_string())?;
+    let name = env.new_string("FrameGen").map_err(|e| e.to_string())?;
     let null = JObject::null();
     let display = env.call_method(
         &projection,
@@ -779,20 +830,28 @@ fn create_capture_objects(
             JValue::Object(&null),
             JValue::Object(&null),
         ],
-    )?
-    .l()?;
+    )
+    .map_err(|e| e.to_string())?
+    .l()
+    .map_err(|e| e.to_string())?;
     if display.is_null() {
-        return Err(Error::Msg("VirtualDisplay không được tạo".into()));
+        return Err("VirtualDisplay không được tạo".into());
     }
 
     Ok(CaptureObjects {
-        media_projection: env.new_global_ref(projection)?,
-        image_reader: env.new_global_ref(reader)?,
-        virtual_display: env.new_global_ref(display)?,
+        media_projection: env
+            .new_global_ref(projection)
+            .map_err(|e| e.to_string())?,
+        image_reader: env
+            .new_global_ref(reader)
+            .map_err(|e| e.to_string())?,
+        virtual_display: env
+            .new_global_ref(display)
+            .map_err(|e| e.to_string())?,
     })
 }
 
-fn read_hardware_buffer(env: &mut JNIEnv, hardware: &JObject) -> Result<Frame> {
+fn read_hardware_buffer(env: &mut JNIEnv, hardware: &JObject) -> Result<Frame, String> {
     let buffer = unsafe {
         ndk_sys::AHardwareBuffer_fromHardwareBuffer(
             env.get_native_interface(),
@@ -800,7 +859,7 @@ fn read_hardware_buffer(env: &mut JNIEnv, hardware: &JObject) -> Result<Frame> {
         )
     };
     if buffer.is_null() {
-        return Err(Error::Msg("AHardwareBuffer không hợp lệ".into()));
+        return Err("AHardwareBuffer không hợp lệ".into());
     }
 
     unsafe { ndk_sys::AHardwareBuffer_acquire(buffer) };
@@ -812,7 +871,7 @@ fn read_hardware_buffer(env: &mut JNIEnv, hardware: &JObject) -> Result<Frame> {
         || desc.stride < desc.width
     {
         unsafe { ndk_sys::AHardwareBuffer_release(buffer) };
-        return Err(Error::Msg("Định dạng AHardwareBuffer không hỗ trợ".into()));
+        return Err("Định dạng AHardwareBuffer không hỗ trợ".into());
     }
 
     let mut address: *mut c_void = ptr::null_mut();
@@ -827,9 +886,7 @@ fn read_hardware_buffer(env: &mut JNIEnv, hardware: &JObject) -> Result<Frame> {
     };
     if lock_result != 0 || address.is_null() {
         unsafe { ndk_sys::AHardwareBuffer_release(buffer) };
-        return Err(Error::Msg(format!(
-            "Không lock AHardwareBuffer ({lock_result})"
-        )));
+        return Err(format!("Không lock AHardwareBuffer ({lock_result})"));
     }
 
     let frame = unsafe {
@@ -844,11 +901,11 @@ fn read_hardware_buffer(env: &mut JNIEnv, hardware: &JObject) -> Result<Frame> {
         unsafe { ndk_sys::AHardwareBuffer_unlock(buffer, ptr::null_mut()) };
     unsafe { ndk_sys::AHardwareBuffer_release(buffer) };
     if unlock_result != 0 {
-        return Err(Error::Msg(format!(
+        return Err(format!(
             "Không unlock AHardwareBuffer ({unlock_result})"
-        )));
+        ));
     }
-    frame.ok_or_else(|| Error::Msg("Không copy AHardwareBuffer".into()))
+    frame.ok_or_else(|| "Không copy AHardwareBuffer".into())
 }
 
 unsafe fn copy_hardware_buffer(
