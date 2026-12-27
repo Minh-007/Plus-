@@ -169,3 +169,33 @@ pub fn open_settings(app: &AndroidApp, action: &str) {
         log::warn!("Không mở được cài đặt: {e}");
     }
 }
+
+/// Mở một URL trong trình duyệt mặc định của thiết bị (dùng cho nút Support Dev).
+pub fn open_url(app: &AndroidApp, url: &str) {
+    let result = with_env(app, |env, activity| {
+        let url_str = env.new_string(url)?;
+        let uri = env.call_static_method(
+            "android/net/Uri",
+            "parse",
+            "(Ljava/lang/String;)Landroid/net/Uri;",
+            &[JValue::Object(&url_str)],
+        )?
+        .l()?;
+        let action = env.new_string("android.intent.action.VIEW")?;
+        let intent = env.new_object(
+            "android/content/Intent",
+            "(Ljava/lang/String;Landroid/net/Uri;)V",
+            &[JValue::Object(&action), JValue::Object(&uri)],
+        )?;
+        env.call_method(
+            activity,
+            "startActivity",
+            "(Landroid/content/Intent;)V",
+            &[JValue::Object(&intent)],
+        )?;
+        Ok(())
+    });
+    if let Err(e) = result {
+        log::warn!("Không mở được đường dẫn: {e}");
+    }
+}

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use android_activity::AndroidApp;
 use eframe::egui;
 
-use crate::device;
+use crate::device::{open_settings, open_url, read_stats};
 use crate::framegen::FrameGen;
 use crate::model::{advice, thermal_label, Stats};
 
@@ -31,7 +31,7 @@ impl MonitorApp {
     pub fn new(cc: &eframe::CreationContext<'_>, android: AndroidApp) -> Self {
         load_system_font(&cc.egui_ctx);
         configure_visuals(&cc.egui_ctx);
-        let stats = device::read_stats(&android);
+        let stats = read_stats(&android);
         Self {
             android,
             stats,
@@ -111,15 +111,30 @@ impl MonitorApp {
 
             ui.separator();
             ui.label("Tỷ lệ khung hình");
+            let mut selected = self.framegen.multiplier();
             ui.horizontal(|ui| {
-                let multiplier = self.framegen.multiplier();
-                if ui.selectable_label(multiplier == 2.0, "2X").clicked() {
-                    self.framegen.set_multiplier(2.0);
+                if ui.selectable_label(selected == 2.0, "2X").clicked() {
+                    selected = 2.0;
                 }
-                if ui.selectable_label(multiplier == 3.0, "3X").clicked() {
-                    self.framegen.set_multiplier(3.0);
+                if ui.selectable_label(selected == 3.0, "3X").clicked() {
+                    selected = 3.0;
                 }
+                ui.label(format!("{selected}X"));
             });
+
+            // Thermal Guard: tự động hạ từ 3X xuống 2X khi nhiệt độ thiết bị
+            // (đọc từ src/device.rs) vượt ngưỡng cài đặt.
+            let s = &self.stats;
+            let thermal_hot = s
+                .thermal_status
+                .map_or(false, |t| t >= 2)
+                || s.battery_temp_c.map_or(false, |t| t >= 40.0);
+            let final_mult = if thermal_hot && selected == 3.0 { 2.0 } else { selected };
+            self.framegen.set_multiplier(final_mult);
+
+            if thermal_hot {
+                ui.label("🌡️ Thermal Guard: đang giảm xuống 2X vì thiết bị đang nóng.");
+            }
 
             let mut sharpness = self.framegen.sharpness();
             ui.add(
@@ -146,6 +161,15 @@ impl MonitorApp {
                 self.framegen.generated_fps(),
                 self.framegen.latency_ms()
             ));
+        });
+
+        gaming_card(ui, "HỖ TRỢ PHÁT TRIỂN", |ui| {
+            ui.label("Thích ứng dụng? Mời dev một ly cà phê:");
+            let button = egui::Button::new("Support Dev (Ko-fi / Buy Me a Coffee)")
+                .min_size(egui::vec2(ui.available_width(), 36.0));
+            if ui.add(button).clicked() {
+                open_url(&self.android, "https://ko-fi.com/rustgamemonitor");
+            }
         });
     }
 
@@ -212,7 +236,7 @@ impl MonitorApp {
             let button =
                 egui::Button::new(label).min_size(egui::vec2(ui.available_width(), 48.0));
             if ui.add(button).clicked() {
-                device::open_settings(&self.android, action);
+                open_settings(&self.android, action);
             }
         }
     }
@@ -221,7 +245,7 @@ impl MonitorApp {
 impl eframe::App for MonitorApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         if self.last_read.elapsed() >= REFRESH {
-            self.stats = device::read_stats(&self.android);
+            self.stats = read_stats(&self.android);
             self.last_read = Instant::now();
         }
         self.framegen.poll_capture(&self.android);

@@ -391,6 +391,34 @@ impl FrameGen {
         }
     }
 
+    /// Nhận kết quả `Activity.onActivityResult` của yêu cầu MediaProjection và truyền vào
+    /// `on_capture_result`. Toàn bộ luồng xử lý ở Rust qua android-activity + jni, không cần
+    /// file Java/Kotlin bổ sung bên ngoài.
+    pub fn on_activity_result(
+        &mut self,
+        app: &AndroidApp,
+        request_code: i32,
+        result_code: i32,
+        intent: Option<&JObject>,
+    ) {
+        if request_code != REQUEST_MEDIA_PROJECTION {
+            return;
+        }
+
+        // -1 = RESULT_OK: người dùng cho phép ghi màn hình.
+        if result_code == -1 {
+            let intent = intent.unwrap_or_else(|| JObject::null());
+            self.on_capture_result(app, result_code, &intent);
+            return;
+        }
+
+        // Các mã khác (hủy / từ chối): báo lỗi và dừng capture.
+        self.capture_state = CaptureState::Error(format!(
+            "Người dùng từ chối ghi màn hình (result={result_code})"
+        ));
+        log::warn!("Không nhận được quyền MediaProjection (result={result_code})");
+    }
+
     pub fn poll_capture(&mut self, app: &AndroidApp) {
         if !self.enabled || self.capture_state != CaptureState::Ready {
             return;
