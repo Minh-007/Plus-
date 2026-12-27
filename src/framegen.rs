@@ -2,6 +2,7 @@
 
 use std::ffi::c_void;
 use std::ptr;
+use std::result::Result as StdResult;
 use std::time::Instant;
 
 use android_activity::AndroidApp;
@@ -648,8 +649,8 @@ fn with_env<T>(
 
 fn with_env_string<T>(
     app: &AndroidApp,
-    f: impl FnOnce(&mut JNIEnv, &JObject) -> Result<T, String>,
-) -> Result<T, String> {
+    f: impl FnOnce(&mut JNIEnv, &JObject) -> StdResult<T, String>,
+) -> StdResult<T, String> {
     let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) }
         .map_err(|e| e.to_string())?;
     let activity = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
@@ -738,7 +739,7 @@ fn create_capture_objects(
     env: &mut JNIEnv,
     activity: &JObject,
     intent: &JObject,
-) -> Result<CaptureObjects, String> {
+) -> StdResult<CaptureObjects, String> {
     let manager = system_service(env, activity, "media_projection")
         .map_err(|e| e.to_string())?;
     let projection = env.call_method(
@@ -851,7 +852,10 @@ fn create_capture_objects(
     })
 }
 
-fn read_hardware_buffer(env: &mut JNIEnv, hardware: &JObject) -> Result<Frame, String> {
+fn read_hardware_buffer(
+    env: &mut JNIEnv,
+    hardware: &JObject,
+) -> StdResult<Frame, String> {
     let buffer = unsafe {
         ndk_sys::AHardwareBuffer_fromHardwareBuffer(
             env.get_native_interface(),
