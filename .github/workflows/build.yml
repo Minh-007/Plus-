@@ -14,6 +14,7 @@ jobs:
       - run: rustup target add aarch64-linux-android
       - run: cargo test
       - run: cargo install cargo-apk2 --locked
+      - run: keytool -genkeypair -v -keystore release.keystore -alias androidrelease -keyalg RSA -keysize 2048 -validity 10000 -storepass android123 -keypass android123 -dname "CN=RustGameMonitor,OU=Dev,O=Plus,L=Hanoi,S=Hanoi,C=VN"
       - run: cargo apk2 build --release
       - uses: actions/upload-artifact@v4
         with:
