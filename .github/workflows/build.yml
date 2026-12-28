@@ -21,7 +21,9 @@ jobs:
           CARGO_APK_RELEASE_KEYSTORE_PASSWORD: android123
       - run: |
           AAPT2=$(find "$ANDROID_HOME/build-tools" -mindepth 2 -maxdepth 2 -type f -name aapt2 | sort -V | tail -n1)
-          "$AAPT2" dump badging target/aarch64-linux-android/release/apk/rust-game-monitor.apk | grep launchable-activity
+          APK=target/aarch64-linux-android/release/apk/rust-game-monitor.apk
+          [ -f "$APK" ] || APK=target/release/apk/rust-game-monitor.apk
+          "$AAPT2" dump badging "$APK" | grep launchable-activity
       - uses: actions/upload-artifact@v4
         with:
           name: rust-game-monitor-apk
