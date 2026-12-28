@@ -34,6 +34,7 @@ has_code = false
 [[package.metadata.android.application.activity]]
 name = "android.app.NativeActivity"
 orientation = "unspecified"
+exported = true
 
 [[package.metadata.android.application.activity.intent_filter]]
 actions = ["android.intent.action.MAIN"]
